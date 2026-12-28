@@ -119,3 +119,80 @@ $('#brand-count').textContent=`(${brands.length})`;
 const date=new Date(meta.last_updated);if(Number.isFinite(date.getTime())){$('#updated').dateTime=date.toISOString();$('#updated').textContent=date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});$('#updated').title=date.toLocaleString('en-GB',{timeZone:'Asia/Karachi'})+' PKT';if(Date.now()-date.getTime()>48*60*60*1000){$('#catalog-warning').textContent='This catalogue was last updated more than two days ago. Check current prices and availability at the brand’s store.';$('#catalog-warning').hidden=false;}}else{$('#updated').textContent='Date unavailable';}
 if(!products.length){$('#catalog-warning').textContent='The product catalogue is unavailable right now. Please try again later.';$('#catalog-warning').hidden=false;}
 $('#results-title').setAttribute('tabindex','-1');syncControls();render();
+
+
+// Optional GA4 measurement, separate from the daily catalogue refresh.
+if (['paksalefinder.com', 'www.paksalefinder.com'].includes(location.hostname)) {
+  const id = 'G-EFTKKPBKQB';
+  const preference = 'psf:analytics:v1';
+  let choice;
+  try { choice = localStorage.getItem(preference); } catch {}
+  const panel = document.createElement('aside');
+  panel.setAttribute('aria-label', 'Analytics cookies');
+  panel.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:1000;max-width:min(370px,calc(100vw - 24px));box-sizing:border-box;padding:16px;border:1px solid #cad8cf;border-radius:14px;background:white;color:#173e31;box-shadow:0 4px 25px #0002;font:14px/1.45 system-ui';
+  panel.textContent = 'Allow Google Analytics cookies to measure visits, searches and product clicks? Change your choice in Cookie settings.';
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:10px;margin-top:12px';
+  panel.append(actions);
+  const settings = document.createElement('button');
+  settings.type = 'button';
+  settings.textContent = 'Cookie settings';
+  settings.style.cssText = 'color:inherit;background:transparent;border:none;text-decoration:underline;cursor:pointer';
+  settings.onclick = () => { panel.hidden = false; actions.firstChild.focus(); };
+  (document.querySelector('footer') || document.body).append(settings);
+  panel.hidden = choice === 'yes' || choice === 'no';
+  document.body.append(panel);
+  let started = false;
+  function startAnalytics() {
+    if (started) return;
+    started = true;
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { window.dataLayer.push(arguments); }
+    gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+    gtag('js', new Date());
+    const url = new URL(location.href);
+    for (const name of [...url.searchParams.keys()]) if (!/^utm_(source|medium|campaign|content|term|id)$/.test(name)) url.searchParams.delete(name);
+    gtag('config', id, { page_location: url.origin + url.pathname + url.search, allow_google_signals: false });
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+    document.head.append(script);
+    function track(name, params) {
+      if (choice === 'yes') gtag('event', name, params);
+    }
+    document.addEventListener('click', e => {
+      const card = e.target.closest('.product a')?.closest('.product');
+      if (card) track('select_item', { items: [{ item_name: card.querySelector('.product-title').textContent, item_brand: card.querySelector('.product-brand').textContent }] });
+      const brand = e.target.closest('#brand-directory button');
+      if (brand) track('select_brand', { brand: brand.firstChild.textContent });
+    }, true);
+    $('#brandFilter').addEventListener('change', e => {
+      if (e.target.value) track('select_brand', { brand: e.target.value });
+    });
+    $('#search-form').addEventListener('submit', () => {
+      const length = $('#searchBox').value.trim().length;
+      if (length) track('site_search', { query_length: length });
+    });
+  }
+  for (const value of ['yes', 'no']) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = value === 'yes' ? 'Allow analytics' : 'Decline';
+    button.style.cssText = 'flex:1;border:none;border-radius:8px;background:#1c513d;color:white;padding:10px 4px;cursor:pointer;font:inherit';
+    button.onclick = () => {
+      choice = value;
+      try { localStorage.setItem(preference, choice); } catch {}
+      panel.hidden = true;
+      window['ga-disable-' + id] = choice !== 'yes';
+      if (choice === 'yes') startAnalytics();
+      else if (started) {
+        for (const key of ['_ga', '_ga_' + id.slice(2)]) {
+          for (const domain of ['', '; Domain=paksalefinder.com']) document.cookie = key + '=; Max-Age=0; Path=/' + domain;
+        }
+        location.reload();
+      }
+    };
+    actions.append(button);
+  }
+  if (choice === 'yes') startAnalytics();
+}
